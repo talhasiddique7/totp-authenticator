@@ -1,0 +1,84 @@
+name: Extension checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extension-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Functions and UI (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    env:
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install GNOME test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            gjs gnome-shell dbus-x11 libglib2.0-bin \
+            gir1.2-secret-1 gir1.2-soup-3.0 libgl1-mesa-dri fonts-dejavu-core
+          gnome-shell --version
+          gjs --version
+      - name: Function tests, CI gate tests, syntax, and schemas
+        run: |
+          mkdir -p test-results
+          make check 2>&1 | tee test-results/functions.log
+      - name: GNOME UI smoke tests
+        run: make test-ui
+      - name: Upload test logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-${{ matrix.os }}
+          path: test-results/
+          if-no-files-found: warn
+
+  package:
+    name: Package and Shexli
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: test/requirements.txt
+      - name: Install build tools and Shexli
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y gnome-shell libglib2.0-bin
+          python -m pip install -r test/requirements.txt
+      - name: Build ZIP and check Shexli findings
+        run: make analyze SHEXLI_PYTHON=python
+      - name: Upload extension and unmodified analysis report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: extension-package-and-analysis
+          path: |
+            dist/checks/*.zip
+            test-results/shexli.*
+          if-no-files-found: warn

@@ -1,0 +1,13 @@
+{
+  "shexli_version": "0.2.1",
+  "findings": [
+    {
+      "rule_id": "EGO-M-004",
+      "severity": "error",
+      "path": "metadata.json",
+      "snippet": "shell-version=['45', '46', '47', '48', '49', '50', '51']",
+      "reason": "Shexli 0.2.1 treats every major version above 50 as a future release. GNOME 51 is released and the UI tests pass on 51. Keep this finding visible; reassess this exact exception when updating Shexli or the supported versions.",
+      "reference": "https://gjs.guide/extensions/upgrading/gnome-shell-51.html"
+    }
+  ]
+}

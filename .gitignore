@@ -1,14 +1,17 @@
 # Local environments
 venv/
 .venv/
-
+dist/
 # Generated GNOME extension artifacts
-dist/*.zip
+dist/**/*.zip
 schemas/gschemas.compiled
 
 # Test and coverage output
 coverage/
 .nyc_output/
+test-results/
+__pycache__/
+*.pyc
 
 # Logs
 *.log
