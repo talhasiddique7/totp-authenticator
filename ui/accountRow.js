@@ -12,6 +12,7 @@ import * as AccountManager from '../lib/accountManager.js';
 import * as LogoFetcher from '../lib/logoFetcher.js';
 import { generateTOTP, getTimeRemaining } from '../lib/totp.js';
 import { ProgressArc } from './progressArc.js';
+import { verticalLayout } from './compat.js';
 
 const COPY_FEEDBACK_DURATION_MS = 1200;
 const DEFAULT_CODE_FONT = 'Monospace';
@@ -87,7 +88,7 @@ class AccountRow extends St.BoxLayout {
 
     _buildInfoBox() {
         const infoBox = new St.BoxLayout({
-            orientation: Clutter.Orientation.VERTICAL,
+            ...verticalLayout(),
             x_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
             style_class: 'totp-account-info',
@@ -115,7 +116,7 @@ class AccountRow extends St.BoxLayout {
 
     _buildActionsBox() {
         const actionsBox = new St.BoxLayout({
-            orientation: Clutter.Orientation.VERTICAL,
+            ...verticalLayout(),
             y_align: Clutter.ActorAlign.CENTER,
             style_class: 'totp-account-actions',
         });
@@ -158,11 +159,6 @@ class AccountRow extends St.BoxLayout {
         this._contextMenu = new PopupMenu.PopupMenu(this, 0.5, St.Side.TOP);
         this._contextMenu.actor.add_style_class_name('totp-account-menu');
         this._contextMenu.actor.hide();
-        this._contextMenu.connect('open-state-changed', (_menu, isOpen) => {
-            if (!isOpen) {
-                this._destroyContextMenu();
-            }
-        });
 
         this._addMenuAction('Edit Account', 'account-edit');
         this._addMenuAction('Move Up', 'account-move-up');
@@ -261,10 +257,13 @@ class AccountRow extends St.BoxLayout {
     }
 
     _copyCodeToClipboard() {
+        // A click can arrive just after a period boundary, before the timer.
+        this._refreshCode();
         if (!this._currentCode) {
             return;
         }
 
+        // User-requested clipboard write from the Copy button; declared in metadata.json.
         St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, this._currentCode);
         AccountManager.touchAccount(this._account.id);
         this._showCopyFeedback();
@@ -363,14 +362,16 @@ class AccountRow extends St.BoxLayout {
 
     _destroyContextMenu() {
         if (this._contextMenu) {
-            this._contextMenu.destroy();
+            const menu = this._contextMenu;
             this._contextMenu = null;
+            menu.destroy();
         }
     }
 
     _onDestroy() {
         this._isDestroyed = true;
         this._secret = null;
+        this._currentCode = '';
 
         if (this._copyFeedbackTimeoutId) {
             GLib.source_remove(this._copyFeedbackTimeoutId);

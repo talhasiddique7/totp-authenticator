@@ -6,6 +6,7 @@ import St from 'gi://St';
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
+import { verticalLayout } from './compat.js';
 
 export const EmptyState = GObject.registerClass({
     Signals: {
@@ -16,7 +17,7 @@ export const EmptyState = GObject.registerClass({
     _init(path) {
         super._init({
             style_class: 'totp-empty-state',
-            orientation: Clutter.Orientation.VERTICAL,
+            ...verticalLayout(),
             x_expand: true,
             y_expand: true,
             x_align: Clutter.ActorAlign.CENTER,

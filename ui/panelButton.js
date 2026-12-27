@@ -60,6 +60,8 @@ class PanelButton extends PanelMenu.Button {
     }
 
     destroy() {
+        // Closing emits open-state-changed, which still needs the popup.
+        this.menu.close();
         this._mainPopup?.destroy();
         this._mainPopup = null;
         super.destroy();

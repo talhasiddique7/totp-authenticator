@@ -12,6 +12,8 @@ import * as AccountManager from "../lib/accountManager.js";
 import * as LogoFetcher from "../lib/logoFetcher.js";
 import * as QRScanner from "../lib/qrScanner.js";
 import { parseOtpauthUri } from "../lib/otpauth.js";
+import { isValid as isValidBase32, normalize as normalizeBase32 } from "../lib/base32.js";
+import { verticalLayout } from './compat.js';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -47,12 +49,15 @@ export const AddAccountDialog = GObject.registerClass(
       this._selectedLogoPath  = null;
       this._selectedLogoSource = null;
       this._logoFetchTimeoutId = 0;
+      this._closeTimeoutId     = 0;
+      this._isClosed           = false;
       this._selectedAlgorithm = "SHA1";
       this._selectedDigits    = 6;
       this._selectedPeriod    = 30;
       this._busy              = false;
 
       this._buildUI();
+      this.connect('destroy', () => this._clearPendingWork());
     }
 
     // ── UI Construction ──────────────────────────────────────────────────────
@@ -60,7 +65,7 @@ export const AddAccountDialog = GObject.registerClass(
     _buildUI() {
       // Root container
       const root = new St.BoxLayout({
-        orientation: Clutter.Orientation.VERTICAL,
+        ...verticalLayout(),
         style_class: "totp-dialog-root",
         x_expand: true,
       });
@@ -77,7 +82,7 @@ export const AddAccountDialog = GObject.registerClass(
       });
       titleBar.add_child(titleIcon);
 
-      const titleStack = new St.BoxLayout({ orientation: Clutter.Orientation.VERTICAL });
+      const titleStack = new St.BoxLayout({ ...verticalLayout() });
       this._titleLabel = new St.Label({
         text: "Add Account",
         style_class: "totp-dialog-title",
@@ -242,7 +247,7 @@ export const AddAccountDialog = GObject.registerClass(
 
     _makeCell(labelText) {
       const cell = new St.BoxLayout({
-        orientation: Clutter.Orientation.VERTICAL,
+        ...verticalLayout(),
         x_expand: true,
       });
       cell.add_child(new St.Label({
@@ -289,7 +294,7 @@ export const AddAccountDialog = GObject.registerClass(
     }
 
     async scanQrCode(source = "screen") {
-      if (this._busy) return;
+      if (this._busy || this._isClosed) return;
 
       this._setBusy(true);
       this._setStatus("Scanning for an otpauth QR code…");
@@ -297,6 +302,7 @@ export const AddAccountDialog = GObject.registerClass(
         const uri = source === "camera"
           ? await QRScanner.scanCamera()
           : await QRScanner.scanScreenArea();
+        if (this._isClosed) return;
         const account = parseOtpauthUri(uri);
         if (account.type !== "totp") {
           throw new Error("HOTP accounts are not supported");
@@ -348,7 +354,12 @@ export const AddAccountDialog = GObject.registerClass(
     // ── Logo fetching ──────────────────────────────────────────────────────────
 
     _onSiteUrlChanged() {
+      if (this._isClosed) return;
       const url    = entryGetText(this._siteUrlEntry).trim();
+      this._logoPreview.visible = false;
+      this._selectedLogoUrl = null;
+      this._selectedLogoPath = null;
+      this._selectedLogoSource = null;
       this._scheduleLogo(url ? () => this._fetchLogo(url) : null);
     }
 
@@ -373,6 +384,7 @@ export const AddAccountDialog = GObject.registerClass(
 
     async _fetchLogo(siteUrl) {
       const logo = await LogoFetcher.fetchLogo(siteUrl);
+      if (this._isClosed) return;
 
       const curUrl    = entryGetText(this._siteUrlEntry).trim();
       if (curUrl !== siteUrl || !logo?.url) return;
@@ -436,6 +448,7 @@ export const AddAccountDialog = GObject.registerClass(
     // ── Status helpers ────────────────────────────────────────────────────────
 
     _setStatus(text, kind = "neutral") {
+      if (this._isClosed) return;
       // kind: "neutral" | "ok" | "error"
       this._statusLabel.set_text(text);
       this._statusLabel.remove_style_class_name("totp-status-error");
@@ -445,6 +458,7 @@ export const AddAccountDialog = GObject.registerClass(
     }
 
     _setBusy(busy) {
+      if (this._isClosed) return;
       this._busy = busy;
       this._submitBtn.reactive = !busy;
       // Dim the button while working
@@ -454,12 +468,13 @@ export const AddAccountDialog = GObject.registerClass(
     // ── Main submit handler ────────────────────────────────────────────────────
 
     async _onAddManual() {
+      if (this._busy || this._isClosed) return;
       try {
         const issuer    = entryGetText(this._issuerEntry).trim();
         const label     = entryGetText(this._labelEntry).trim();
         const siteUrl   = entryGetText(this._siteUrlEntry).trim();
         const rawSecret = entryGetText(this._secretEntry).trim();
-        const secret    = rawSecret.replace(/\s+/g, "").toUpperCase();
+        let secret = rawSecret;
 
         const algorithm = this._selectedAlgorithm ?? "SHA1";
         const digits    = this._selectedDigits    ?? 6;
@@ -470,10 +485,11 @@ export const AddAccountDialog = GObject.registerClass(
           this._setStatus("Secret key is required.", "error");
           return;
         }
-        if (secret && !/^[A-Z2-7]+=*$/.test(secret)) {
+        if (secret && !isValidBase32(secret)) {
           this._setStatus("Secret must be a valid Base32 string.", "error");
           return;
         }
+        if (secret) secret = normalizeBase32(secret);
         if (!issuer && !label) {
           this._setStatus("Please enter at least a service name or account.", "error");
           return;
@@ -483,6 +499,7 @@ export const AddAccountDialog = GObject.registerClass(
           this._setBusy(true);
           this._setStatus("Fetching logo…");
           const logo = await LogoFetcher.fetchLogo(logoSource);
+          if (this._isClosed) return;
           if (logo?.url) {
             this._selectedLogoUrl = logo.url;
             this._selectedLogoPath = logo.path ?? null;
@@ -512,20 +529,24 @@ export const AddAccountDialog = GObject.registerClass(
             accountData,
             secret || null,
           );
+          if (this._isClosed) return;
 
           this._setStatus("Account updated successfully.", "ok");
           this.emit("account-updated");
         } else {
           this._setStatus("Adding account…");
           await AccountManager.addAccount({ ...accountData, secret });
+          if (this._isClosed) return;
 
           this._setStatus("Account added successfully.", "ok");
           this.emit("account-added");
         }
 
         this._resetFields();
+        this._setBusy(true);
 
-        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 900, () => {
+        this._closeTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 900, () => {
+          this._closeTimeoutId = 0;
           this.close();
           return GLib.SOURCE_REMOVE;
         });
@@ -552,11 +573,29 @@ export const AddAccountDialog = GObject.registerClass(
 
     // ── Cleanup ────────────────────────────────────────────────────────────────
 
-    destroy() {
+    _clearPendingWork() {
+      this._isClosed = true;
       if (this._logoFetchTimeoutId) {
         GLib.source_remove(this._logoFetchTimeoutId);
         this._logoFetchTimeoutId = 0;
       }
+      if (this._closeTimeoutId) {
+        GLib.source_remove(this._closeTimeoutId);
+        this._closeTimeoutId = 0;
+      }
+    }
+
+    close() {
+      if (!this._isClosed) {
+        entrySetText(this._secretEntry, "");
+        this._clearPendingWork();
+      }
+      super.close();
+    }
+
+    destroy() {
+      this._clearPendingWork();
+      this.popModal();
       super.destroy();
     }
   },

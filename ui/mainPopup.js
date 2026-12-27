@@ -11,6 +11,7 @@ import { AccountRow } from './accountRow.js';
 import { AddAccountDialog } from './addAccountDialog.js';
 import { ConfirmDeleteDialog } from './confirmDeleteDialog.js';
 import { EmptyState } from './emptyState.js';
+import { verticalLayout } from './compat.js';
 
 const REFRESH_INTERVAL_MS = 1000;
 const SEARCH_THRESHOLD = 5;
@@ -23,7 +24,7 @@ export const MainPopup = GObject.registerClass(
 class MainPopup extends St.BoxLayout {
     _init(settings, path, options = {}) {
         super._init({
-            orientation: Clutter.Orientation.VERTICAL,
+            ...verticalLayout(),
             style_class: 'totp-main-popup',
         });
 
@@ -33,6 +34,7 @@ class MainPopup extends St.BoxLayout {
         this._accountRows = [];
         this._refreshTimerId = 0;
         this._isDestroyed = false;
+        this._dialogs = new Set();
 
         this._buildUI();
     }
@@ -87,7 +89,7 @@ class MainPopup extends St.BoxLayout {
         });
 
         this._accountList = new St.BoxLayout({
-            orientation: Clutter.Orientation.VERTICAL,
+            ...verticalLayout(),
             style_class: 'totp-account-list',
             x_expand: true,
         });
@@ -228,6 +230,7 @@ class MainPopup extends St.BoxLayout {
 
     _onAddAccount(tab = null) {
         const dialog = new AddAccountDialog();
+        this._trackDialog(dialog);
         this._connectDialogRefresh(dialog);
         dialog.open();
 
@@ -245,6 +248,7 @@ class MainPopup extends St.BoxLayout {
         }
 
         const dialog = new AddAccountDialog();
+        this._trackDialog(dialog);
         dialog.setAccount(account);
         this._connectDialogRefresh(dialog);
         dialog.open();
@@ -260,6 +264,11 @@ class MainPopup extends St.BoxLayout {
         dialog.connect('account-updated', refreshIfOpen);
     }
 
+    _trackDialog(dialog) {
+        this._dialogs.add(dialog);
+        dialog.connect('destroy', () => this._dialogs.delete(dialog));
+    }
+
     async _onDeleteAccount(id) {
         const account = AccountManager.getAccount(id);
         if (!account) {
@@ -268,6 +277,7 @@ class MainPopup extends St.BoxLayout {
 
         const displayName = account.issuer || account.label || 'this account';
         const confirmDialog = new ConfirmDeleteDialog(displayName);
+        this._trackDialog(confirmDialog);
         confirmDialog.connect('confirmed', async () => {
             try {
                 await AccountManager.deleteAccount(id);
@@ -288,6 +298,11 @@ class MainPopup extends St.BoxLayout {
     destroy() {
         this._isDestroyed = true;
         this.stopRefreshTimer();
+        for (const dialog of this._dialogs) {
+            dialog.popModal();
+            dialog.destroy();
+        }
+        this._dialogs.clear();
         this._clearAccountRows();
         super.destroy();
     }
