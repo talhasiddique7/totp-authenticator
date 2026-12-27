@@ -17,6 +17,10 @@ A native TOTP (Time-Based One-Time Password) authenticator extension for the GNO
   <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/contributions-welcome-E95420" alt="Contributions welcome"></a>
 </p>
 
+<p align="center">
+  <img src="images/thumbnail.jpeg" alt="GNOME TOTP Authenticator preview showing the top-panel dropdown and account dialog">
+</p>
+
 ## ✨ Features
 
 - **🔐 Live OTP Codes** — Auto-refreshing TOTP codes in a sleek dropdown panel
